@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+/** One frame per beat (at a fraction of the beat) → a contact sheet. */
+import path from 'node:path';
+import fs from 'node:fs';
+import { createCanvas } from 'canvas';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { ensureBuild } from '../scripts/build-engine.mjs';
+import { registerHouseFonts } from './frame-dump-lib.mjs';
+const require = createRequire(import.meta.url);
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const BUILD = ensureBuild(false);
+registerHouseFonts(REPO);
+const { SCRIPT } = require(path.join(BUILD, 'script-data.js'));
+const { splitSentences } = require(path.join(BUILD, 'easing.js'));
+const { buildTimeline } = require(path.join(BUILD, 'timeline.js'));
+const { drawFrame } = require(path.join(BUILD, 'director.js'));
+const { estManifest } = require('./manifest-common.cjs');
+const tl = buildTimeline(estManifest(SCRIPT, splitSentences), 30);
+const OPTS = { captions: 'karaoke', channelName: 'THE ILLUSION OF SAFETY', nextVideoTitle: '', watermark: true, progressBar: true };
+const frac = Number(process.argv[2] ?? 0.6);
+const from = Number(process.argv[3] ?? 0), to = Number(process.argv[4] ?? tl.beats.length);
+const W = 1920, H = 1080;
+const canvas = createCanvas(W, H); const ctx = canvas.getContext('2d');
+const outDir = '/tmp/beats'; fs.mkdirSync(outDir, { recursive: true });
+const cols = 4, tw = 640, th = 360;
+const beats = tl.beats.slice(from, to);
+const rows = Math.ceil(beats.length / cols);
+const sheet = createCanvas(cols * tw, rows * th);
+const sctx = sheet.getContext('2d');
+beats.forEach((b, i) => {
+  const t = b.startMs + (b.endMs - b.startMs) * frac;
+  drawFrame(ctx, tl, t, OPTS);
+  const buf = canvas.toBuffer('image/png');
+  fs.writeFileSync(path.join(outDir, `b-${String(from + i).padStart(3, '0')}-${b.beat.scene.type}.png`), buf);
+  const { loadImage } = require('canvas');
+  const img = new canvas.constructor ? null : null; void img;
+  sctx.drawImage(canvas, (i % cols) * tw, Math.floor(i / cols) * th, tw, th);
+});
+fs.writeFileSync('/tmp/beat-sheet.png', sheet.toBuffer('image/png'));
+console.log('sheet', from, to, '->', '/tmp/beat-sheet.png');
